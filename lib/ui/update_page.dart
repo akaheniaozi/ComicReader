@@ -33,7 +33,12 @@ class _UpdatePageState extends State<UpdatePage> {
   String _describe(Object error) {
     if (error is TimeoutException) return '連線逾時，請稍後再試。';
     if (error is SocketException) return '無法連接到 GitHub，請檢查網路後重試。';
-    if (error is HttpException) return error.message;
+    if (error is HttpException) {
+      if (error.message.contains('403')) {
+        return 'GitHub 暫時限制了請求（403），請稍後再試，或開啟 Releases 頁面查看。';
+      }
+      return error.message;
+    }
     if (error is FormatException) return error.message;
     return '檢查更新失敗，請稍後再試。';
   }

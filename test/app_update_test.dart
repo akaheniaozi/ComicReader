@@ -94,7 +94,7 @@ void main() {
       await request.response.close();
     }).asFuture<void>();
     try {
-      final release = await fetchLatestRelease(
+      final release = await fetchLatestReleaseApi(
         apiUrl: 'http://127.0.0.1:${server.port}/releases/latest',
       );
       expect(release.version, '1.0.1');
@@ -121,12 +121,121 @@ void main() {
     });
     try {
       await expectLater(
-        fetchLatestRelease(apiUrl: 'http://127.0.0.1:${server.port}/rate'),
+        fetchLatestReleaseApi(apiUrl: 'http://127.0.0.1:${server.port}/rate'),
         throwsA(isA<HttpException>()),
       );
       await expectLater(
-        fetchLatestRelease(apiUrl: 'http://127.0.0.1:${server.port}/bad'),
+        fetchLatestReleaseApi(apiUrl: 'http://127.0.0.1:${server.port}/bad'),
         throwsA(isA<FormatException>()),
+      );
+    } finally {
+      await server.close(force: true);
+    }
+  });
+
+  const releaseHtml = '''
+<html><body>
+<h1 data-view-component="true" class="tmp-mr-3 d-inline">1.0.0</h1>
+<relative-time class="no-wrap" datetime="2026-12-18T13:13:51Z">18 Dec</relative-time>
+<div data-test-selector="body-content" class="markdown-body tmp-my-3"><h2>漫画库 · ComicReader 1.0.0</h2>
+<p>首个公开正式版。</p><h3>本版亮点</h3><ul><li><strong>发现与搜索</strong>：简繁通搜</li><li>书架</li></ul></div>
+</body></html>
+''';
+  const assetsHtml = '''
+<div class="Box-row">
+  <a href="/akaheniaozi/ComicReader/releases/download/v1.2.0/ComicReader-1.2.0-arm64.apk" rel="nofollow"><span class="text-bold">ComicReader-1.2.0-arm64.apk</span></a>
+  <span>22.9 MB</span>
+</div>
+<div class="Box-row">
+  <a href="/akaheniaozi/ComicReader/releases/download/v1.2.0/SHA256SUMS.txt" rel="nofollow"><span class="text-bold">SHA256SUMS.txt</span></a>
+  <span>95 Bytes</span>
+</div>
+''';
+
+  test('解析 Release 網頁：名稱、日期、更新說明', () {
+    final r = parseReleasePageHtml(releaseHtml, tag: 'v1.0.0');
+    expect(r.version, '1.0.0');
+    expect(r.name, '1.0.0');
+    expect(r.publishedAt, DateTime.utc(2026, 12, 18, 13, 13, 51));
+    expect(r.body, contains('漫画库 · ComicReader 1.0.0'));
+    expect(r.body, contains('• 发现与搜索'));
+    expect(r.body, contains('本版亮点'));
+    expect(r.htmlUrl, 'https://github.com/akaheniaozi/ComicReader/releases/tag/v1.0.0');
+  });
+
+  test('解析 expanded_assets 片段：名稱、大小、絕對連結', () {
+    final assets = parseReleaseAssetsHtml(assetsHtml);
+    expect(assets.length, 2);
+    expect(assets[0].name, 'ComicReader-1.2.0-arm64.apk');
+    expect(assets[0].downloadUrl,
+        'https://github.com/akaheniaozi/ComicReader/releases/download/v1.2.0/ComicReader-1.2.0-arm64.apk');
+    expect(assets[0].size, (22.9 * 1024 * 1024).round());
+    expect(assets[1].name, 'SHA256SUMS.txt');
+    expect(assets[1].size, 95);
+    expect(isTrustedUpdateUrl(assets[0].downloadUrl), isTrue);
+  });
+
+  test('網頁方式：releases/latest 302 → tag 頁 → expanded_assets', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      final path = request.uri.path;
+      if (path == '/akaheniaozi/ComicReader/releases/latest') {
+        request.response.statusCode = 302;
+        request.response.headers
+            .set('location', '/akaheniaozi/ComicReader/releases/tag/v1.2.0');
+      } else if (path == '/akaheniaozi/ComicReader/releases/tag/v1.2.0') {
+        request.response.headers.contentType = ContentType.html;
+        request.response.write(releaseHtml);
+      } else if (path ==
+          '/akaheniaozi/ComicReader/releases/expanded_assets/v1.2.0') {
+        request.response.headers.contentType = ContentType.html;
+        request.response.write(assetsHtml);
+      } else {
+        request.response.statusCode = 404;
+      }
+      await request.response.close();
+    });
+    try {
+      final r = await fetchLatestReleaseFromSite(
+          site: 'http://127.0.0.1:${server.port}');
+      expect(r.tag, 'v1.2.0');
+      expect(r.version, '1.2.0');
+      expect(isNewerVersion(r.version, appVersion), isTrue);
+      expect(r.assets.length, 2);
+      expect(r.androidAsset!.name, 'ComicReader-1.2.0-arm64.apk');
+      expect(r.androidAsset!.size, greaterThan(20 * 1024 * 1024));
+    } finally {
+      await server.close(force: true);
+    }
+  });
+
+  test('網頁方式失敗時自動退回 API；兩者都失敗給出原因', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      if (request.uri.path == '/api/latest') {
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode(_release(tag: 'v1.3.0')));
+      } else if (request.uri.path == '/api/rate') {
+        request.response.statusCode = 403;
+        request.response.write('{"message":"API rate limit exceeded"}');
+      } else {
+        request.response.statusCode = 404;
+      }
+      await request.response.close();
+    });
+    try {
+      final r = await fetchLatestRelease(
+        site: 'http://127.0.0.1:${server.port}/blocked',
+        apiUrl: 'http://127.0.0.1:${server.port}/api/latest',
+      );
+      expect(r.version, '1.3.0');
+      await expectLater(
+        fetchLatestRelease(
+          site: 'http://127.0.0.1:${server.port}/blocked',
+          apiUrl: 'http://127.0.0.1:${server.port}/api/rate',
+        ),
+        throwsA(isA<HttpException>().having(
+            (e) => e.message, 'message', contains('403'))),
       );
     } finally {
       await server.close(force: true);
