@@ -2,6 +2,7 @@ package com.yg.bilimanga_reader
 
 import android.graphics.Bitmap
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import comic.reader.PagePolicy
@@ -107,6 +108,27 @@ class MainActivity : FlutterActivity() {
                     immersiveReading = call.arguments == true
                     updateReadingBars()
                     result.success(null)
+                }
+            }
+        // 軟體更新：用系統瀏覽器打開 GitHub 的 Release / APK 下載連結。
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bilimanga/update")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "openUrl") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val url = call.arguments as? String
+                if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
+                    result.error("args", "不支援的連結", null)
+                    return@setMethodCallHandler
+                }
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    result.success(true)
+                } catch (error: Throwable) {
+                    result.error("open", error.message ?: "找不到可用的瀏覽器", null)
                 }
             }
         comics.attach(MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"bilimanga/local"))

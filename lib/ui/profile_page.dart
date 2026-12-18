@@ -3,6 +3,7 @@ import 'ui_language.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_update.dart';
 import '../core/net.dart';
 import '../core/probe_log.dart';
 import '../core/store.dart';
@@ -13,6 +14,7 @@ import 'login_page.dart';
 import 'offline_reading.dart';
 import 'download_page.dart';
 import 'reading_preferences_sheet.dart';
+import 'update_page.dart';
 import 'widgets.dart';
 
 /// 「我的」：帳號 + 設置（閱讀器默認模式、主題、快取、關於）。
@@ -181,8 +183,14 @@ class _ProfilePageState extends State<ProfilePage> {
     final action = await profileSheet<String>(context, '關於漫畫庫', [
       const ListTile(
         leading: Icon(Icons.menu_book_rounded),
-        title: UiText('漫畫庫 v1.0.0'),
+        title: UiText('漫畫庫 v$appVersion'),
         subtitle: UiText('bilimanga.net 第三方客戶端'),
+      ),
+      ListTile(
+        leading: const Icon(Icons.system_update_alt_rounded),
+        title: const UiText('軟體更新'),
+        subtitle: const UiText('檢查 GitHub 上的最新正式版'),
+        onTap: () => Navigator.pop(context, 'update'),
       ),
       ListTile(
         leading: const Icon(Icons.link),
@@ -197,8 +205,15 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
     ]);
     if (!mounted) return;
+    if (action == 'update') await _openUpdate();
     if (action == 'register') await _copyRegister();
     if (action == 'diagnostics' && mounted) await _showDiagnostics();
+  }
+
+  Future<void> _openUpdate() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
+    );
   }
 
   @override
@@ -329,6 +344,20 @@ class _ProfilePageState extends State<ProfilePage> {
                           _busy || store.recentManga.isEmpty
                               ? null
                               : () => _clearHistory(store),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _section(theme, '軟體更新'),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        _row(
+                          Icons.system_update_alt_rounded,
+                          '檢查更新',
+                          '目前 v$appVersion',
+                          _openUpdate,
                         ),
                       ],
                     ),
