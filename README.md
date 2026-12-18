@@ -126,6 +126,11 @@ flutter build apk --release --no-pub --split-per-abi --target-platform android-a
 
 产物位于 `build/app/outputs/flutter-apk/`。
 
+## 贡献者
+
+- [akaheniaozi](https://github.com/akaheniaozi) — 开发者
+- [catalystplexer-ship-it](https://github.com/catalystplexer-ship-it) — 开发者
+
 ## 声明
 
 - 本应用不存储、不托管任何漫画内容；所有内容与图片均来自 `bilimanga.net`。
